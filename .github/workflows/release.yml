@@ -1,0 +1,23 @@
+name: release
+# A folder with a VERSION file is a free tool. A new version makes a new release.
+# Existing releases are never touched, so their download counts stay.
+on:
+  push:
+    branches: [main]
+    paths: ['*/VERSION']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for v in */VERSION; do
+            tool=$(dirname "$v"); tag="$tool-v$(tr -d '[:space:]' < "$v")"
+            gh release view "$tag" >/dev/null 2>&1 && continue
+            cp "$tool/index.html" "$tool.html"
+            gh release create "$tag" "$tool.html" --target "$GITHUB_SHA" --title "$tag" --notes-file "$tool/README.md"
+          done
