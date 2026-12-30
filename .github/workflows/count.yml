@@ -1,0 +1,30 @@
+name: count downloads
+# Writes the release download totals to stats/downloads.csv once a day.
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/count.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          day=$(TZ=Asia/Seoul date +%F)
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | [.tag_name, ([.assets[].download_count] | add // 0)] | @csv' | tr -d '"' > new.txt
+          mkdir -p stats; f=stats/downloads.csv
+          { echo "date,tag,downloads_total"; { grep -v -e '^date,' -e "^$day," "$f" 2>/dev/null || true; }; sed "s/^/$day,/" new.txt; } > out.csv
+          mv out.csv "$f"; cat "$f"
+          git add "$f"
+          git diff --cached --quiet && exit 0
+          git -c user.name=auto-pilot -c user.email=auto-pilot@users.noreply.github.com commit -qm "stats: $day"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
