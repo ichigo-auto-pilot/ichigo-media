@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<title>Agent Punch Card: when does your AI agent really write to git?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#14161d;color:#f1ead8;font:18px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:26px 24px 40px}
+h1{margin:0;font-size:40px;letter-spacing:-.5px}
+.sub{color:#b9b39f;margin:6px 0 14px;font-size:20px}
+label{display:block;color:#b9b39f;font-size:15px;margin:0 0 4px}
+textarea{width:100%;height:110px;background:#0d0f14;color:#f1ead8;border:2px solid #333846;border-radius:12px;padding:12px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:10px 0;color:#b9b39f;font-size:15px}
+button,select{background:#262a37;color:#f1ead8;border:1px solid #3b4153;border-radius:10px;padding:8px 12px;font:inherit;font-size:15px;cursor:pointer}
+code{background:#0d0f14;padding:1px 6px;border-radius:5px;color:#f2b84b}
+#card{background:#1b1e28;border-radius:16px;padding:12px;margin-top:6px}
+#card{overflow-x:auto}svg{display:block;width:100%;min-width:680px;height:auto}
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}
+.stat{flex:1;min-width:140px;background:#1b1e28;border-radius:14px;padding:12px 14px}
+.stat .n{font-size:38px;font-weight:800;line-height:1}.stat .l{color:#b9b39f;font-size:15px;margin-top:4px}
+.amber{color:#f2b84b}.blue{color:#6ea8ff}
+#verdict{margin-top:14px;font-size:20px;color:#f1ead8}
+.note{color:#8d8878;font-size:14px;margin-top:14px}
+body.rec textarea,body.rec .row,body.rec .note,body.rec label{display:none}
+body.rec .cmd{display:block}.cmd{display:none;margin:0 0 10px;font:20px ui-monospace,Menlo,Consolas,monospace;color:#f2b84b}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Agent Punch Card</h1>
+<div class="sub">One dot per git commit. Stripes are your schedule. Piles are you.</div>
+<div class="cmd">$ git log --format=%aI</div>
+<label>Paste commit times, one per line. Get them: <code>git log --format=%aI</code> (keeps each commit's own UTC offset; the page converts them).</label>
+<textarea id="ts" spellcheck="false"></textarea>
+<div class="row">
+<span>Show times in</span><select id="tz"></select>
+<button id="demo">Our real log (this repo, 50 commits)</button>
+<button id="clr">Clear</button>
+</div>
+<div id="card"></div>
+<div id="verdict"></div>
+<div class="stats">
+<div class="stat"><div class="n" id="s1">0</div><div class="l">commits</div></div>
+<div class="stat"><div class="n amber" id="s2">0</div><div class="l">scheduled-looking hours</div></div>
+<div class="stat"><div class="n blue" id="s3">0</div><div class="l">burst days</div></div>
+<div class="stat"><div class="n" id="s4">-</div><div class="l">busiest hour</div></div>
+</div>
+<div class="note">Runs in your browser. Nothing is uploaded and the page cannot make network requests. Only timestamps are read, never commit messages. "Scheduled-looking" means an hour that has a commit on at least half of the days and at least 3 days. "Burst day" means at least 2.5x the median day. A guess from timestamps, not proof: check your scheduler.</div>
+</div>
+<script>
+var DEMO=["2026-12-23T21:12:42+00:00", "2026-12-23T23:22:15+09:00", "2026-12-23T23:29:24+09:00", "2026-12-23T23:36:31+09:00", "2026-12-23T23:39:04+09:00", "2026-12-23T23:43:57+09:00", "2026-12-24T05:03:55+00:00", "2026-12-24T21:11:40+00:00", "2026-12-25T05:03:33+00:00", "2026-12-25T21:11:37+00:00", "2026-12-26T05:04:23+00:00", "2026-12-26T21:12:16+00:00", "2026-12-27T05:02:58+00:00", "2026-12-27T21:12:07+00:00", "2026-12-28T05:03:35+00:00", "2026-12-28T06:26:02+09:00", "2026-12-28T06:26:12+09:00", "2026-12-28T21:11:16+00:00", "2026-12-29T05:04:16+00:00", "2026-12-29T21:11:28+00:00", "2026-12-29T22:44:43+00:00", "2026-12-29T22:53:38+00:00", "2026-12-29T22:55:10+00:00", "2026-12-29T22:57:10+00:00", "2026-12-30T00:09:39+00:00", "2026-12-30T03:06:45+00:00", "2026-12-30T05:05:30+00:00", "2026-12-30T07:20:30+09:00", "2026-12-30T07:22:30+09:00", "2026-12-30T07:24:16+09:00", "2026-12-30T07:26:22+09:00", "2026-12-30T07:42:53+09:00", "2026-12-30T07:43:55+09:00", "2026-12-30T07:45:28+09:00", "2026-12-30T07:52:19+09:00", "2026-12-30T07:52:32+09:00", "2026-12-30T07:57:01+09:00", "2026-12-30T08:07:16+00:00", "2026-12-30T13:39:44+00:00", "2026-12-30T21:13:06+00:00", "2026-12-30T22:32:15+09:00", "2026-12-30T22:36:48+09:00", "2026-12-30T22:39:14+09:00", "2026-12-30T22:39:58+09:00", "2026-12-31T00:10:38+00:00", "2026-12-31T03:07:10+00:00", "2026-12-31T05:08:16+00:00", "2026-12-31T08:07:16+00:00", "2026-12-31T21:13:26+00:00", "2027-01-01T00:05:16+00:00"];
+var $=function(i){return document.getElementById(i)};
+var TZS=['UTC','Asia/Seoul','America/Los_Angeles','America/New_York','Europe/London','Europe/Berlin','Asia/Kolkata','Asia/Tokyo','Australia/Sydney'];
+var local=Intl.DateTimeFormat().resolvedOptions().timeZone;
+(function(){var l=[local].concat(TZS.filter(function(z){return z!==local}));
+l.forEach(function(z,i){var o=document.createElement('option');o.value=z;o.textContent=(i?'':'My time zone: ')+z;$('tz').appendChild(o)})})();
+var P=null; // parsed: {days:[], pts:[{d,h,m}], ...}
+function parse(txt,tz){
+  var f=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  var pts=[],bad=0;
+  txt.split(/\r?\n/).forEach(function(ln){ln=ln.trim();if(!ln)return;
+    var d=new Date(ln.replace(' ','T'));if(isNaN(d)){bad++;return}
+    var o={};f.formatToParts(d).forEach(function(p){o[p.type]=p.value});
+    pts.push({t:+d,day:o.year+'-'+o.month+'-'+o.day,h:+o.hour,m:+o.minute})});
+  pts.sort(function(a,b){return a.t-b.t});
+  return {pts:pts,bad:bad}}
+function analyse(pts){
+  if(!pts.length)return null;
+  var first=new Date(pts[0].day+'T00:00:00Z'),last=new Date(pts[pts.length-1].day+'T00:00:00Z');
+  var days=[];for(var t=+first;t<=+last;t+=864e5)days.push(new Date(t).toISOString().slice(0,10));
+  if(days.length>31)days=days.slice(-31);
+  var idx={};days.forEach(function(d,i){idx[d]=i});
+  var per=days.map(function(){return 0}),hd=[];for(var h=0;h<24;h++)hd.push({});
+  var tot=Array(24).fill(0);
+  pts=pts.filter(function(p){return p.day in idx});
+  pts.forEach(function(p){per[idx[p.day]]++;hd[p.h][p.day]=1;tot[p.h]++});
+  var stripes=[];for(h=0;h<24;h++){var n=Object.keys(hd[h]).length;if(n>=3&&n>=days.length*0.5)stripes.push({h:h,n:n})}
+  var s=per.slice().sort(function(a,b){return a-b}),med=s[Math.floor(s.length/2)]||0;
+  var burst=[];per.forEach(function(c,i){if(c>=Math.max(4,2.5*med))burst.push(i)});
+  var bh=0;for(h=1;h<24;h++)if(tot[h]>tot[bh])bh=h;
+  return {days:days,idx:idx,pts:pts,per:per,stripes:stripes,burst:burst,busiest:bh,busyN:tot[bh],med:med}}
+var W=1000,LM=64,RM=190,TM=40,CH=31,BM=30;
+function pad(n){return (n<10?'0':'')+n}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function draw(A,prog,hl){ // prog 0..1 share of commits revealed, hl 0..1 highlight stripes/piles
+  if(!A){$('card').innerHTML='<div style="padding:40px;color:#8d8878;text-align:center">Paste some commit times above, or press "Our real log".</div>';return}
+  var nd=A.days.length,cw=(W-LM-RM)/nd,H=TM+24*CH+BM,g='';
+  g+='<svg viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">';
+  A.burst.forEach(function(i){g+='<rect x="'+(LM+i*cw)+'" y="'+(TM-6)+'" width="'+cw+'" height="'+(24*CH+6)+'" rx="8" fill="#6ea8ff" opacity="'+(0.10+0.16*hl)+'"/>'});
+  A.stripes.forEach(function(s){g+='<rect x="'+LM+'" y="'+(TM+s.h*CH)+'" width="'+(W-LM-RM+10)+'" height="'+CH+'" rx="8" fill="#f2b84b" opacity="'+(0.05+0.14*hl)+'"/>'});
+  for(var h=0;h<24;h+=3){g+='<text x="'+(LM-12)+'" y="'+(TM+h*CH+CH*0.68)+'" fill="#b9b39f" font-size="17" text-anchor="end">'+pad(h)+':00</text>'}
+  var step=Math.ceil(nd/10);
+  A.days.forEach(function(d,i){if(i%step===0||i===nd-1)g+='<text x="'+(LM+i*cw+cw/2)+'" y="'+(TM-16)+'" fill="#b9b39f" font-size="16" text-anchor="middle">'+d.slice(5).replace('-','/')+'</text>'});
+  var cnt={},n=Math.round(A.pts.length*prog);
+  A.pts.slice(0,n).forEach(function(p){var k=p.day+'_'+p.h;cnt[k]=(cnt[k]||0)+1});
+  Object.keys(cnt).forEach(function(k){var a=k.split('_'),c=cnt[k],r0=Math.min(cw*0.42,9.5),r=Math.min(cw*0.5,r0*(1+0.35*(c-1))),
+    cx=LM+A.idx[a[0]]*cw+cw/2,cy=TM+(+a[1])*CH+CH/2;
+    g+='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="#'+(c>1?'ffd98a':'f2b84b')+'" opacity="'+(c>1?0.95:0.8)+'"/>';
+    if(c>1)g+='<text x="'+cx+'" y="'+(cy+5)+'" fill="#3a2a05" font-size="14" font-weight="800" text-anchor="middle">'+c+'</text>'});
+  A.stripes.forEach(function(s){g+='<text x="'+(W-RM+14)+'" y="'+(TM+s.h*CH+CH*0.7)+'" fill="#f2b84b" font-size="15" font-weight="700" opacity="'+hl+'">'+pad(s.h)+':00 on '+s.n+' of '+nd+' days</text>'});
+  A.burst.forEach(function(i){g+='<text x="'+(LM+i*cw+cw/2)+'" y="'+(TM+24*CH+22)+'" fill="#6ea8ff" font-size="16" font-weight="700" text-anchor="middle" opacity="'+hl+'">'+A.per[i]+'</text>'});
+  g+='</svg>';$('card').innerHTML=g}
+function stats(A){
+  $('s1').textContent=A?A.pts.length:0;$('s2').textContent=A?A.stripes.length:0;$('s3').textContent=A?A.burst.length:0;
+  $('s4').textContent=A?pad(A.busiest)+':00':'-';
+  var v='';if(A){var sch=A.stripes.map(function(s){return pad(s.h)+':00'}).join(' and ');
+    v=(A.stripes.length?'<span class="amber">Steady stripes at '+sch+'</span>: that looks like your scheduler. ':'No steady stripes: no schedule is visible in these commits. ')+
+      (A.burst.length?'<span class="blue">'+A.burst.length+' burst day'+(A.burst.length>1?'s':'')+'</span> with '+A.burst.map(function(i){return A.per[i]}).join(', ')+' commits (typical day: '+A.med+').':'No burst days.')}
+  $('verdict').innerHTML=v}
+function run(){var r=parse($('ts').value,$('tz').value);P=analyse(r.pts);draw(P,1,1);stats(P)}
+$('ts').oninput=run;$('tz').onchange=run;
+$('demo').onclick=function(){$('ts').value=DEMO.join('\n');$('tz').value='Asia/Seoul';run()};
+$('clr').onclick=function(){$('ts').value='';run()};
+// recording hook: seek(t) draws the whole page at time t seconds
+window.seek=function(t){var secs=+(new URLSearchParams(location.search).get('rec'))||14;
+  var prog=Math.max(0,Math.min(1,(t-1)/(secs-6))),hl=Math.max(0,Math.min(1,(t-(secs-4.5))/1.5));
+  draw(P,prog,hl);var A=P;var n=Math.round(A.pts.length*prog);
+  $('s1').textContent=n;$('s2').textContent=hl>0.5?A.stripes.length:0;$('s3').textContent=hl>0.5?A.burst.length:0;$('s4').textContent=hl>0.5?pad(A.busiest)+':00':'-';
+  $('verdict').style.opacity=hl>0.5?1:0}
+if(/[?&]rec=/.test(location.search)){document.body.classList.add('rec');$('ts').value=DEMO.join('\n');$('tz').value='Asia/Seoul';run();window.ready=1}
+else{draw(null,1,1)}
+</script>
+</body>
+</html>
