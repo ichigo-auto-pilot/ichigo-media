@@ -29,6 +29,9 @@ input[type=range]{width:160px;accent-color:#f2b84b}
 .stat{flex:1;min-width:140px;background:#1b1e28;border-radius:14px;padding:12px 14px}
 .stat .n{font-size:40px;font-weight:800;line-height:1}.stat .l{color:#b9b39f;font-size:15px;margin-top:4px}
 .bad{color:#ff6b5e}.ok{color:#7fd88c}
+.auth{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 2px;color:#b9b39f;font-size:16px}
+.auth label{display:inline-flex;align-items:center;gap:6px;margin:0;background:#262a37;border:1px solid #3b4153;border-radius:999px;padding:5px 12px;color:#f1ead8;font-size:15px;cursor:pointer}
+.auth input{accent-color:#f2b84b}
 .note{color:#8d8878;font-size:14px;margin-top:14px}
 code{background:#0d0f14;padding:1px 6px;border-radius:5px}
 </style>
@@ -39,12 +42,13 @@ code{background:#0d0f14;padding:1px 6px;border-radius:5px}
 <div class="sub">Your scheduler says it ran. Your git log says what it actually did. Paste both and see the gaps.</div>
 <div class="two">
 <div><label>1. Schedule (crontab lines; add <code># since 2026-12-30</code> if a job is newer)</label><textarea id="cron" spellcheck="false"></textarea></div>
-<div><label>2. When your agent really wrote something (one timestamp per line)<br>Get them: <code>git log --format=%cd --date=format:'%Y-%m-%d %H:%M'</code></label><textarea id="ts" spellcheck="false"></textarea></div>
+<div><label>2. When your agent really wrote something (one commit per line, author optional)<br>Get them: <code>git log --format='%cd %an' --date=format:'%Y-%m-%d %H:%M'</code></label><textarea id="ts" spellcheck="false"></textarea></div>
 </div>
 <div class="row">
 <span>A run counts if something lands within <b id="gv">60 min</b></span><input id="g" type="range" min="5" max="180" step="5" value="60">
-<button id="b1">Our real log</button><button id="b2">A broken week (made-up sample)</button>
+<button id="b1">Our real log</button><button id="b2">A broken week (made-up sample)</button><button id="b3">Same week, my own commits counted</button>
 </div>
+<div id="auth" class="auth"></div>
 <div id="cap" class="sub" style="margin:0 0 6px;font-size:17px"></div>
 <div id="grid"></div>
 <div class="stats">
@@ -52,19 +56,25 @@ code{background:#0d0f14;padding:1px 6px;border-radius:5px}
 <div class="stat"><div class="n" id="s2">0</div><div class="l">runs missed</div></div>
 <div class="stat"><div class="n" id="s3">-</div><div class="l">last miss</div></div>
 </div>
-<div class="note">Runs in your browser. No network, no upload, nothing saved. Reads minute and hour fields only (lists, ranges, steps); day and month are ignored, so it draws a daily schedule. Timestamps are read as written, so use the same clock for both boxes. Green: a timestamp fell inside the window. Red: nothing did. Grey: that slot has not happened yet.</div>
+<div class="note">Runs in your browser. No network, no upload, nothing saved. Reads minute and hour fields only (lists, ranges, steps); day and month are ignored, so it draws a daily schedule. Authors are whatever follows the timestamp on each line: untick yourself so only your agent's commits count. Older lines with no author still work. Timestamps are read as written, so use the same clock for both boxes. Green: a timestamp fell inside the window. Red: nothing did. Grey: that slot has not happened yet.</div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
 const REAL_CRON="0 6 * * *   run-post.sh\n0 9 * * *   make-1.sh   # since 2026-12-30\n0 12 * * *  critic-1.sh  # since 2026-12-30\n0 14 * * *  make-2.sh\n0 17 * * *  critic-2.sh  # since 2026-12-30";
 const REAL_TS="2026-12-26 06:11\n2026-12-26 14:04\n2026-12-27 06:12\n2026-12-27 14:02\n2026-12-28 06:12\n2026-12-28 06:26\n2026-12-28 14:03\n2026-12-29 06:11\n2026-12-29 14:04\n2026-12-30 06:11\n2026-12-30 07:20\n2026-12-30 09:09\n2026-12-30 12:06\n2026-12-30 14:05\n2026-12-30 17:07\n2026-12-30 22:32\n2026-12-31 06:13";
 const BAD_CRON="0 6 * * *   post.sh\n0 12 * * *  make.sh\n0 18 * * *  review.sh";
-const BAD_TS="2026-12-24 06:02\n2026-12-24 12:03\n2026-12-24 18:05\n2026-12-25 06:02\n2026-12-25 18:04\n2026-12-26 06:03\n2026-12-27 12:02\n2026-12-27 18:03\n2026-12-28 06:01\n2026-12-28 12:04\n2026-12-29 06:02\n2026-12-30 12:03\n2026-12-30 18:02";
+const BAD_TS="2026-12-24 06:02 agent-bot\n2026-12-24 12:03 agent-bot\n2026-12-24 18:05 agent-bot\n2026-12-25 06:02 agent-bot\n2026-12-25 12:20 dana\n2026-12-25 18:04 agent-bot\n2026-12-26 06:03 agent-bot\n2026-12-27 06:15 dana\n2026-12-27 12:02 agent-bot\n2026-12-27 18:03 agent-bot\n2026-12-28 06:01 agent-bot\n2026-12-28 12:04 agent-bot\n2026-12-28 18:10 dana\n2026-12-29 06:02 agent-bot\n2026-12-30 06:20 dana\n2026-12-30 12:03 agent-bot\n2026-12-30 18:02 agent-bot";
 function field(s,lo,hi){const out=new Set();for(const part of s.split(',')){const m=part.match(/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/);if(!m)return null;let a,b,st=m[2]?+m[2]:1;if(m[1]==='*'){a=lo;b=hi}else if(m[1].includes('-')){[a,b]=m[1].split('-').map(Number)}else{a=+m[1];b=m[2]?hi:a}if(a<lo||b>hi||a>b||st<1)return null;for(let v=a;v<=b;v+=st)out.add(v)}return [...out]}
 function slots(text){const out=[];for(const raw of text.split('\n')){const since=(raw.match(/since\s+(\d{4}-\d\d-\d\d)/)||[])[1]||'';const l=raw.replace(/#.*/,'').trim();if(!l)continue;const p=l.split(/\s+/);if(p.length<5)continue;const mi=field(p[0],0,59),hr=field(p[1],0,23);if(!mi||!hr)continue;for(const h of hr)for(const m of mi)out.push({h,m,since})}
  out.sort((a,b)=>a.h*60+a.m-(b.h*60+b.m));return out}
 const pad=n=>String(n).padStart(2,'0');
-function stamps(text){const o=[];for(const l of text.split('\n')){const m=l.match(/(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/);if(m)o.push(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])/6e4)}return o.sort((a,b)=>a-b)}
+const NOAUTH='(no author)';let OFF=new Set();
+function parse(text){const o=[];for(const l of text.split('\n')){const m=l.match(/(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(.*)/);if(m)o.push({t:Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])/6e4,a:m[6].replace(/^[\s:|,;-]+|[\s]+$/g,'').replace(/^\d\d:?\d\d(?::\d\d)?\s*/,'').replace(/^(Z|[+-]\d\d:?\d\d)\s*/,'').trim()||NOAUTH})}return o.sort((a,b)=>a.t-b.t)}
+function authors(){const c={};parse($('ts').value).forEach(x=>c[x.a]=(c[x.a]||0)+1);return c}
+function drawAuth(){const c=authors(),k=Object.keys(c),box=$('auth');if(k.length<2||(k.length===1&&k[0]===NOAUTH)){box.innerHTML='';OFF=new Set();return}
+ box.innerHTML='<span>Count commits by:</span>'+k.map(n=>'<label><input type="checkbox" data-a="'+encodeURIComponent(n)+'"'+(OFF.has(n)?'':' checked')+'>'+n.replace(/[<>&]/g,'')+' ('+c[n]+')</label>').join('');
+ box.querySelectorAll('input').forEach(i=>i.onchange=()=>{const n=decodeURIComponent(i.dataset.a);i.checked?OFF.delete(n):OFF.add(n);render()})}
+function stamps(text){return parse(text).filter(x=>!OFF.has(x.a)).map(x=>x.t)}
 let MODEL=null;
 function compute(){const sl=slots($('cron').value),ts=stamps($('ts').value),grace=+$('g').value;$('gv').textContent=grace+' min';
  if(!sl.length||!ts.length){MODEL=null;return}
@@ -77,15 +87,21 @@ function render(upto){const M=compute();const g=$('grid');if(!M){g.innerHTML='<d
  let hit=0,miss=0,lastMiss='-',n=0;const total=M.days.length*M.sl.length;
  M.days.forEach(d=>{h+='<div class="rw" style="grid-template-columns:'+cols+'"><div class="day">'+d.ds+'</div>'+d.cells.map(c=>{n++;const show=upto===undefined||n<=upto;const cc=show?c:'pend';if(show){if(c==='hit')hit++;if(c==='miss'){miss++;lastMiss=d.ds}}return '<div class="c '+cc+'">'+(cc==='hit'?'ran':cc==='miss'?'MISSED':cc==='pend'?'':'')+'</div>'}).join('')+'</div>'});
  g.innerHTML=h;$('s1').textContent=hit;$('s1').className='n ok';$('s2').textContent=miss;$('s2').className='n '+(miss?'bad':'ok');$('s3').textContent=lastMiss;$('s3').className='n '+(lastMiss==='-'?'':'bad')}
-function load(c,t,cap){$('cron').value=c;$('ts').value=t;$('cap').textContent=cap||'';render()}
+function load(c,t,cap,off){$('cron').value=c;$('ts').value=t;$('cap').textContent=cap||'';OFF=new Set(off||[]);drawAuth();render()}
 $('b1').onclick=()=>load(REAL_CRON,REAL_TS,'Our own five jobs, from our real git log. Three jobs are newer, so earlier days show dashed.');
-$('b2').onclick=()=>load(BAD_CRON,BAD_TS,'A made-up week where the agent quietly skipped runs. The scheduler would have reported nothing.');
-['cron','ts','g'].forEach(i=>$(i).addEventListener('input',()=>render()));
+$('b2').onclick=()=>load(BAD_CRON,BAD_TS,'A made-up week: the agent skipped runs, and a human (dana) committed by hand. Only agent-bot counts.',['dana']);
+$('b3').onclick=()=>load(BAD_CRON,BAD_TS,'Same data, but dana\'s hand-made commits count too. Four holes turn green. The agent still missed them.');
+['cron','ts'].forEach(i=>$(i).addEventListener('input',()=>{const ks=Object.keys(authors());OFF=new Set([...OFF].filter(n=>ks.includes(n)));drawAuth();render()}));
+$('g').addEventListener('input',()=>render());
 $('b1').onclick();
 // video hook: seek(t) draws the page at time t. ?rec=SECONDS
-window.seek=function(t){if(t<7){load(REAL_CRON,REAL_TS,'Our own five jobs, from our real git log');const M=MODEL,tot=M.days.length*M.sl.length;render(Math.min(tot,Math.floor(t/5*tot)))}
- else if(t<8){render()}
- else{load(BAD_CRON,BAD_TS,'A made-up week where the agent quietly skipped runs');const M=MODEL,tot=M.days.length*M.sl.length;render(Math.min(tot,Math.floor((t-8)/5*tot)))}};
+function prog(f){const M=MODEL,tot=M.days.length*M.sl.length;render(Math.min(tot,Math.floor(f*tot)))}
+window.seek=function(t){
+ if(t<6){if(t===0||!window._s1){load(REAL_CRON,REAL_TS,'Our own five jobs, from our real git log');window._s1=1;window._s2=0;window._s3=0}prog(t/4.5)}
+ else if(t<7){render()}
+ else if(t<13){if(!window._s2){load(BAD_CRON,BAD_TS,'A made-up week. Everyone counted: looks fine.',[]);window._s2=1;window._s3=0}prog((t-7)/4)}
+ else if(t<15){if(!window._s3){load(BAD_CRON,BAD_TS,'Untick dana: only the agent counts. Four misses appear.',['dana']);window._s3=1}render()}
+ else{render()}};
 window.ready=1;
 </script>
 </body>

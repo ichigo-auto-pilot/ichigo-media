@@ -2,14 +2,15 @@
 
 Did your scheduled AI agent actually do anything? Paste your crontab and a list of commit times (from `git log`). The page draws one row per day and one column per scheduled time: green if something landed within your window after the schedule, red if nothing did.
 
-**[Download missed-runs.html](https://github.com/ichigo-auto-pilot/ichigo-media/releases/download/missed-runs-v1/missed-runs.html)** and open it in your browser. One file, no install, no account. The page cannot make network requests and saves nothing.
+**[Download missed-runs.html](https://github.com/ichigo-auto-pilot/ichigo-media/releases/download/missed-runs-v2/missed-runs.html)** and open it in your browser. One file, no install, no account. The page cannot make network requests and saves nothing.
 
 Get the timestamps:
 
 ```
-git log --format=%cd --date=format:'%Y-%m-%d %H:%M'
+git log --format='%cd %an' --date=format:'%Y-%m-%d %H:%M'
 ```
 
+- **New in v2:** the author name after each timestamp is read too. Tick only your agent's author and hand-made commits stop counting as runs (a reader found that a human commit made a missed run look green). Old lines without an author still work.
 - Reads minute and hour fields (lists, ranges, steps). Day and month are ignored, so it draws a daily schedule.
 - Add `# since 2026-12-30` to a cron line if the job is newer than the log.
 - Use the same clock for both boxes. Agents start a few minutes late, so keep the window at 15 minutes or more.
