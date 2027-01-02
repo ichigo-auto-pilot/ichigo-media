@@ -18,6 +18,7 @@ textarea{width:100%;height:150px;background:#0d0f14;color:#f1ead8;border:2px sol
 .row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:10px 0;color:#b9b39f}
 .row b{color:#f1ead8}
 button{background:#262a37;color:#f1ead8;border:1px solid #3b4153;border-radius:10px;padding:8px 14px;font:inherit;font-size:15px;cursor:pointer}
+#at{background:#0d0f14;color:#f1ead8;border:1px solid #3b4153;border-radius:10px;padding:8px 10px;font:15px ui-monospace,Menlo,Consolas,monospace}
 input[type=range]{width:160px;accent-color:#f2b84b}
 #grid{background:#1b1e28;border-radius:16px;padding:14px 14px 10px;margin-top:6px}
 .hd,.rw{display:grid;gap:8px;margin-bottom:8px;align-items:center}
@@ -46,6 +47,7 @@ code{background:#0d0f14;padding:1px 6px;border-radius:5px}
 </div>
 <div class="row">
 <span>A run counts if something lands within <b id="gv">60 min</b></span><input id="g" type="range" min="5" max="180" step="5" value="60">
+<span>Log taken at</span><input id="at" size="16" maxlength="16" aria-label="Log taken at">
 <button id="b1">Our real log</button><button id="b2">A broken week (made-up sample)</button><button id="b3">Same week, my own commits counted</button>
 </div>
 <div id="auth" class="auth"></div>
@@ -56,7 +58,7 @@ code{background:#0d0f14;padding:1px 6px;border-radius:5px}
 <div class="stat"><div class="n" id="s2">0</div><div class="l">runs missed</div></div>
 <div class="stat"><div class="n" id="s3">-</div><div class="l">last miss</div></div>
 </div>
-<div class="note">Runs in your browser. No network, no upload, nothing saved. Reads minute and hour fields only (lists, ranges, steps); day and month are ignored, so it draws a daily schedule. Authors are whatever follows the timestamp on each line: untick yourself so only your agent's commits count. Older lines with no author still work. Timestamps are read as written, so use the same clock for both boxes. Green: a timestamp fell inside the window. Red: nothing did. Grey: that slot has not happened yet.</div>
+<div class="note">Runs in your browser. No network, no upload, nothing saved. Reads minute and hour fields only (lists, ranges, steps); day and month are ignored, so it draws a daily schedule. Authors are whatever follows the timestamp on each line: untick yourself so only your agent's commits count. Older lines with no author still work. Timestamps are read as written, so use the same clock for both boxes. Green: a timestamp fell inside the window. Red: nothing did. Grey: that slot is still open at the time in &quot;Log taken at&quot; (your clock when you paste; change it if the log is older or uses another time zone). If the agent stopped, every slot since then is red.</div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -76,22 +78,28 @@ function drawAuth(){const c=authors(),k=Object.keys(c),box=$('auth');if(k.length
  box.querySelectorAll('input').forEach(i=>i.onchange=()=>{const n=decodeURIComponent(i.dataset.a);i.checked?OFF.delete(n):OFF.add(n);render()})}
 function stamps(text){return parse(text).filter(x=>!OFF.has(x.a)).map(x=>x.t)}
 let MODEL=null;
+const stamp=m=>new Date(m*6e4).toISOString().slice(0,16).replace('T',' ');
+const nowLocal=()=>{const d=new Date();return stamp(Math.floor((d-d.getTimezoneOffset()*6e4)/6e4))};
+function takenAt(){const m=$('at').value.trim().match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)$/);return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])/6e4:null}
 function compute(){const sl=slots($('cron').value),ts=stamps($('ts').value),grace=+$('g').value;$('gv').textContent=grace+' min';
  if(!sl.length||!ts.length){MODEL=null;return}
- const d0=Math.floor(ts[0]/1440),d1=Math.floor(ts[ts.length-1]/1440),first=Math.max(d0,d1-9),last=ts[ts.length-1],days=[];
+ const at=takenAt();$('at').style.borderColor=at===null?'#ff5d4f':'';$('at').title=at===null?'Use YYYY-MM-DD HH:MM. Using your clock until then.':'';
+ const end=Math.max(at??Date.parse(nowLocal().replace(' ','T')+'Z')/6e4,ts[ts.length-1]),d0=Math.floor(ts[0]/1440),d1=Math.floor(end/1440),first=Math.max(d0,d1-9),last=end,days=[];
  for(let d=first;d<=d1;d++){const dt=new Date(d*864e5),ds=dt.getUTCFullYear()+'-'+pad(dt.getUTCMonth()+1)+'-'+pad(dt.getUTCDate());
-  days.push({ds:ds.slice(5),cells:sl.map(s=>{const t=d*1440+s.h*60+s.m;if(s.since&&ds<s.since)return 'off';if(t>last)return 'pend';return ts.some(x=>x>=t&&x<=t+grace)?'hit':'miss'})})}
+  days.push({ds:ds.slice(5),cells:sl.map(s=>{const t=d*1440+s.h*60+s.m;if(s.since&&ds<s.since)return 'off';if(ts.some(x=>x>=t&&x<=t+grace))return 'hit';return t+grace>last?'pend':'miss'})})}
  MODEL={sl,days};return MODEL}
 function render(upto){const M=compute();const g=$('grid');if(!M){g.innerHTML='<div class="day">Need at least one schedule line and one timestamp.</div>';return}
  const cols='64px repeat('+M.sl.length+',1fr)';let h='<div class="hd" style="grid-template-columns:'+cols+'"><div></div>'+M.sl.map(s=>'<div>'+pad(s.h)+':'+pad(s.m)+'</div>').join('')+'</div>';
  let hit=0,miss=0,lastMiss='-',n=0;const total=M.days.length*M.sl.length;
  M.days.forEach(d=>{h+='<div class="rw" style="grid-template-columns:'+cols+'"><div class="day">'+d.ds+'</div>'+d.cells.map(c=>{n++;const show=upto===undefined||n<=upto;const cc=show?c:'pend';if(show){if(c==='hit')hit++;if(c==='miss'){miss++;lastMiss=d.ds}}return '<div class="c '+cc+'">'+(cc==='hit'?'ran':cc==='miss'?'MISSED':cc==='pend'?'':'')+'</div>'}).join('')+'</div>'});
  g.innerHTML=h;$('s1').textContent=hit;$('s1').className='n ok';$('s2').textContent=miss;$('s2').className='n '+(miss?'bad':'ok');$('s3').textContent=lastMiss;$('s3').className='n '+(lastMiss==='-'?'':'bad')}
-function load(c,t,cap,off){$('cron').value=c;$('ts').value=t;$('cap').textContent=cap||'';OFF=new Set(off||[]);drawAuth();render()}
+function load(c,t,cap,off){$('cron').value=c;$('ts').value=t;$('at').value=c===REAL_CRON?'2026-12-31 06:30':'2026-12-30 23:59';$('cap').textContent=cap||'';OFF=new Set(off||[]);drawAuth();render()}
+['b1','b2','b3'].forEach(i=>$(i).addEventListener('click',()=>{pasted=false}));
 $('b1').onclick=()=>load(REAL_CRON,REAL_TS,'Our own five jobs, from our real git log. Three jobs are newer, so earlier days show dashed.');
 $('b2').onclick=()=>load(BAD_CRON,BAD_TS,'A made-up week: the agent skipped runs, and a human (dana) committed by hand. Only agent-bot counts.',['dana']);
 $('b3').onclick=()=>load(BAD_CRON,BAD_TS,'Same data, but dana\'s hand-made commits count too. Four holes turn green. The agent still missed them.');
-['cron','ts'].forEach(i=>$(i).addEventListener('input',()=>{const ks=Object.keys(authors());OFF=new Set([...OFF].filter(n=>ks.includes(n)));drawAuth();render()}));
+let pasted=false;$('at').addEventListener('input',()=>{pasted=true;render()});
+['cron','ts'].forEach(i=>$(i).addEventListener('input',()=>{if(i==='ts'&&!pasted)$('at').value=nowLocal();const ks=Object.keys(authors());OFF=new Set([...OFF].filter(n=>ks.includes(n)));drawAuth();render()}));
 $('g').addEventListener('input',()=>render());
 $('b1').onclick();
 // video hook: seek(t) draws the page at time t. ?rec=SECONDS
